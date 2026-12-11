@@ -19,10 +19,9 @@ first.
 - **Sending is off unless the variable `WINGET_SUBMIT` is `true`.** The
   pull request is opened with the secret `WINGET_TOKEN`. That token is the
   only secret here; do not print it, and do not use it for anything else.
-- **Not yet proven on a runner:** that `windows-2025` ships winget and lets
-  a local manifest be installed, and the `wingetcreate submit` step. The
-  manifest for 0.6.0 passed `winget validate` on a workstation. Remove this
-  note when the first scheduled submission has worked.
+- **Not yet proven on a runner:** the `wingetcreate submit` step. The
+  validate, install and run check has passed there. Remove this note when
+  the first scheduled submission has worked.
 - `task check` must pass before a commit; it needs no network and no
   winget.
 - Workflows are named for their trigger (`pull-request.yaml`, `merge.yaml`,

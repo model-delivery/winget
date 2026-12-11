@@ -37,5 +37,8 @@ try {
     Write-Host "ok: installed modelctl $got"
 }
 finally {
-    winget uninstall --manifest $Manifest --disable-interactivity | Out-Null
+    # Tidying up only: a failure to uninstall is not a failure of the package.
+    winget uninstall --id ModelDelivery.modelctl --disable-interactivity | Out-Null
 }
+# The uninstall's exit code must not become this script's.
+exit 0
