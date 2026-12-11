@@ -1,0 +1,31 @@
+version: "3"
+
+# Every repeated command lives here. Prefer `task <name>` over raw commands.
+
+tasks:
+  default:
+    desc: Run every check
+    cmds:
+      - task: check
+
+  check:
+    desc: Everything that must pass before a commit (no network, no winget)
+    cmds:
+      - task: line-endings
+      - task: test
+
+  line-endings:
+    desc: Every tracked text file uses LF
+    cmd: test -z "$(git ls-files --eol | grep 'i/crlf')" || (git ls-files --eol | grep 'i/crlf' && exit 1)
+
+  test:
+    desc: Check the script that writes the manifest, from a saved checksums.txt
+    cmd: bash scripts/test.sh
+
+  update:
+    desc: "Write the manifest for a released version: task update -- 0.6.0"
+    cmd: bash scripts/update.sh {{.CLI_ARGS}}
+
+  winget:
+    desc: "Validate a version's manifest with winget, install from it and run it (Windows, administrator): task winget -- 0.6.0"
+    cmd: pwsh -NoProfile -File scripts/winget-check.ps1 manifests/m/ModelDelivery/modelctl/{{.CLI_ARGS}}

@@ -1,0 +1,48 @@
+# The checks, once. The other workflows call this one.
+name: Quality
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Check the manifest for this version. Empty checks the version committed here, or the registry's latest release when none is.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  script:
+    name: The script that writes the manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/test.sh
+
+  winget:
+    name: Validate, install with winget and run
+    # A runner image that ships winget.
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write the manifest
+        id: write
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$ASKED"
+          if [ -z "$version" ]; then version="$(bash scripts/submitted-version.sh)"; fi
+          if [ -z "$version" ]; then
+            version="$(gh api repos/model-delivery/registry/releases/latest --jq .tag_name)"
+          fi
+          version="${version#v}"
+          bash scripts/update.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - shell: pwsh
+        env:
+          VERSION: ${{ steps.write.outputs.version }}
+        run: ./scripts/winget-check.ps1 "manifests\m\ModelDelivery\modelctl\$env:VERSION"

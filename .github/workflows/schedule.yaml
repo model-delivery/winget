@@ -1,0 +1,103 @@
+# Keeps the winget package at the registry's latest release. It asks GitHub
+# what the latest release is, and when the manifest committed here is
+# behind (or none has been sent yet), writes the manifest for that version,
+# checks it installs with winget on Windows, opens a pull request for it on
+# microsoft/winget-pkgs, and commits it here as the record of what was sent.
+#
+# Sending is off until it is set up:
+#
+#   variable WINGET_SUBMIT = true
+#   secret   WINGET_TOKEN  = a GitHub personal access token (classic, scope
+#                            public_repo) of the account whose fork of
+#                            microsoft/winget-pkgs the pull requests come from
+#
+# Without the variable the checks still run and nothing is sent or committed.
+name: Schedule
+
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to send, such as 0.6.0. Empty means the registry's latest release.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-manifest
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    name: Is the manifest behind?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+      behind: ${{ steps.compare.outputs.behind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$ASKED"
+          if [ -z "$version" ]; then
+            version="$(gh api repos/model-delivery/registry/releases/latest --jq .tag_name)"
+          fi
+          version="${version#v}"
+          current="$(bash scripts/submitted-version.sh)"
+          echo "sent: ${current:-nothing yet}, wanted: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$version" = "$current" ]; then
+            echo "behind=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "behind=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  quality:
+    needs: latest
+    if: needs.latest.outputs.behind == 'true' && vars.WINGET_SUBMIT == 'true'
+    uses: ./.github/workflows/quality.yaml
+    with:
+      version: ${{ needs.latest.outputs.version }}
+
+  publish:
+    name: Open the pull request on winget-pkgs
+    needs: [latest, quality]
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write the manifest
+        shell: bash
+        env:
+          VERSION: ${{ needs.latest.outputs.version }}
+        run: bash scripts/update.sh "$VERSION"
+      - name: Send it
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.latest.outputs.version }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe submit --prtitle "New version: ModelDelivery.modelctl version $env:VERSION" --token $env:WINGET_TOKEN "manifests\m\ModelDelivery\modelctl\$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate submit failed" }
+      - name: Record what was sent
+        shell: bash
+        env:
+          VERSION: ${{ needs.latest.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A manifests
+          git commit -m "modelctl $VERSION"
+          git push
